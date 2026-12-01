@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>חנוכה על המדרון</title>
 <meta name="description" content="נכנסים לתוך המילה חנוכה, גולשים במורד האלפים, ומגיעים לחנוכייה דולקת על אדן החלון.">
-<link rel="preload" href="img/alps.jpg" as="image">
 <style>
 @font-face{font-family:Leon;src:url(fonts/Leon-Heavy.woff) format("woff");font-weight:900;font-display:swap}
 @font-face{font-family:Leon;src:url(fonts/Leon-Bold.woff2) format("woff2");font-weight:700;font-display:swap}
@@ -58,8 +57,8 @@ video.layer{object-fit:cover;opacity:0;transform-origin:50% 55%}
 <main class="hero" id="hero" aria-label="חנוכה על המדרון">
   <p class="sr">רצף קצר: המילה חנוכה ממולאת בנוף האלפים, נכנסים לתוך האות ח, גולשים במורד מדרון בין בקתות עץ, נכנסים ללובי מלון עם אח בוערת, ומגיעים לחלון שבחוץ יורד שלג ועל האדן חנוכייה דולקת.</p>
   <svg class="layer" id="word" aria-hidden="true"></svg>
-  <video class="layer" id="ski" src="img/ski.mp4" muted playsinline preload="auto" aria-hidden="true"></video>
-  <video class="layer" id="door" src="img/entrance.mp4" muted playsinline preload="auto" aria-hidden="true"></video>
+  <video class="layer" id="ski" muted playsinline preload="auto" aria-hidden="true"></video>
+  <video class="layer" id="door" muted playsinline preload="auto" aria-hidden="true"></video>
   <video class="layer" id="lobby" muted playsinline preload="auto" aria-hidden="true"></video>
   <canvas class="layer" id="final" aria-hidden="true"></canvas>
   <div class="layer" id="flash"></div>
@@ -125,9 +124,10 @@ const mask = el('mask', { id: 'm', maskUnits: 'userSpaceOnUse' }, defs);
 const mRect = el('rect', { fill: '#000' }, mask);
 const wordG = el('g', {}, mask);
 const letterEls = letters.map(l => { const g = el('g', {}, wordG); el('path', { d: l.d, fill: '#fff', transform: `translate(${l.ox} 0)` }, g); return g; });
-const img = el('image', { href: 'img/alps.jpg', preserveAspectRatio: 'xMidYMin slice', mask: 'url(#m)' }, svg);
+const MOB = innerWidth < innerHeight * .9, ALPS = MOB ? 'img/alps-m.jpg' : 'img/alps.jpg';
+const img = el('image', { href: ALPS, preserveAspectRatio: 'xMidYMin slice', mask: 'url(#m)' }, svg);
 // the same photo unmasked: it takes over the last moments of the dive so no white page peeks through
-const full = el('image', { href: 'img/alps.jpg', preserveAspectRatio: 'xMidYMin slice', opacity: 0 }, svg);
+const full = el('image', { href: ALPS, preserveAspectRatio: 'xMidYMin slice', opacity: 0 }, svg);
 // a faint grey ghost underneath so the letters read while the photo eases in
 const ghost = el('g', { fill: '#eef1f6' }, svg); svg.insertBefore(ghost, img);
 const ghostG = el('g', {}, ghost); letters.forEach(l => el('path', { d: l.d, transform: `translate(${l.ox} 0)` }, ghostG));
@@ -168,6 +168,8 @@ const SCN = {
 };
 const scn = () => innerWidth < innerHeight * .9 ? SCN.port : SCN.land;
 let scene = scn();
+// phones get light portrait cuts of every clip (a fraction of the weight)
+ski.src = MOB ? 'img/ski-m.mp4' : 'img/ski.mp4'; door.src = MOB ? 'img/entrance-m.mp4' : 'img/entrance.mp4';
 lobby.src = scene.src; lobby.style.objectPosition = `${scene.px * 100}% ${scene.py * 100}%`;
 const ctx = cv.getContext('2d');
 let dpr = 1, flakes = [];
@@ -247,7 +249,7 @@ const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const seg = (t, a, b) => cl((t - a) / (b - a));
 const T = { reveal: [0, 1.4], pan: [2.1, 3.3], zoom: [2.8, 4.8], skiIn: [4.6, 5.1], skiRate: 1, doorRate: 1, lobbyRate: .95 };
 let doorAt = 0;
-let t0 = 0, raf = 0, phase = '', finalShown = false;
+let t0 = 0, raf = 0, phase = '', finalShown = false, lastNow = 0, held = 0;
 
 function reset() {
   cancelAnimationFrame(raf);
@@ -259,6 +261,9 @@ function reset() {
   if (AC) { skiSound(0); music(0); }
 }
 function frame(now) {
+  // if the run isn't buffered yet, hold the word just before the dive instead of diving into nothing
+  const dtf = lastNow ? now - lastNow : 0; lastNow = now;
+  if (phase === '' && (now - t0) / 1000 > T.pan[0] - .2 && ski.readyState < 3 && held < 8000) { t0 += dtf; held += dtf; }
   const t = (now - t0) / 1000;
   // word reveal: letters rise in, right to left
   letterEls.forEach((g, i) => {
@@ -272,19 +277,19 @@ function frame(now) {
   setWord(k, 1.06 + .05 * seg(t, 0, T.zoom[0]) + .35 * zp, pp);
   full.setAttribute('opacity', ease.inOut(seg(zp, .62, .9)));
   // ski
-  if (t >= T.skiIn[0] && phase === '') { phase = 'ski'; ski.currentTime = 0; ski.playbackRate = T.skiRate; ski.play().catch(() => {}); skiSound(true); music(.16); }
+  if (t >= T.skiIn[0] && phase === '') { phase = 'ski'; ski.currentTime = 0; ski.playbackRate = T.skiRate; ski.dataset.live = '1'; ski.play().catch(() => {}); skiSound(true); music(.16); }
   const si = seg(t, ...T.skiIn);
   ski.style.opacity = si; ski.style.transform = `scale(${1.25 - .25 * ease.out(si)})`;
   if (si >= 1) svg.style.opacity = 0;
   // the run ends on the entrance clip's first frame: cut straight on
   if (phase === 'ski' && ski.duration && (ski.ended || ski.currentTime >= ski.duration - .08)) {
     phase = 'door'; ski.style.opacity = 0; ski.pause(); skiSound(.35); music(.45);
-    door.currentTime = 0; door.playbackRate = T.doorRate; door.style.opacity = 1; door.play().catch(() => {});
+    door.currentTime = 0; door.playbackRate = T.doorRate; door.style.opacity = 1; door.dataset.live = '1'; door.play().catch(() => {});
     sig.classList.add('dark');
   }
   // through the doors: the entrance clip ends on the lobby's first frame, so cut straight in
   if (phase === 'door' && (door.ended || door.currentTime >= door.duration - .45)) {
-    phase = 'lobby'; lobby.currentTime = 0; lobby.playbackRate = T.lobbyRate; lobby.style.opacity = 1; lobby.play().catch(() => {});
+    phase = 'lobby'; lobby.currentTime = 0; lobby.playbackRate = T.lobbyRate; lobby.style.opacity = 1; lobby.dataset.live = '1'; lobby.play().catch(() => {});
     music(.9); skiSound(0);
   }
   if (phase === 'door' && !door._in && door.currentTime > 4.1) { door._in = true; skiSound(0); music(.9); }
@@ -299,7 +304,7 @@ function frame(now) {
   }
   raf = requestAnimationFrame(frame);
 }
-function play() { reset(); t0 = performance.now(); raf = requestAnimationFrame(frame); }
+function play() { reset(); lastNow = 0; held = 0; t0 = performance.now(); raf = requestAnimationFrame(frame); }
 function showEnd() { // reduced motion: straight to the window
   reset(); svg.style.opacity = 0; cv.style.opacity = 1; sig.classList.add('dark');
   const toEnd = () => { lobby.currentTime = Math.max(0, lobby.duration - .05); }; lobby.readyState >= 1 ? toEnd() : lobby.addEventListener('loadedmetadata', toEnd, { once: true });
@@ -418,8 +423,10 @@ $('sound').addEventListener('click', e => {
 layout(); setWord(1, 1.06);
 letterEls.forEach(g => g.style.opacity = 0);
 await document.fonts.ready;
-const ready = v => new Promise(r => { if (v.readyState >= 3) r(); else { v.addEventListener('canplaythrough', r, { once: true }); setTimeout(r, 6000); } });
-await Promise.all([ready(ski), ready(door), ready(lobby), new Promise(r => img.complete !== false ? r() : r())]);
+// start as soon as the word's photo is in; the clips keep loading during the intro
+// (phones ignore preload, so each clip is nudged once to start buffering)
+[ski, door, lobby].forEach(v => { v.load(); const p = v.play(); if (p) p.then(() => { if (v.dataset.live !== '1') { v.pause(); v.currentTime = 0; } }).catch(() => {}); });
+await new Promise(r => { const im = new Image(); im.onload = im.onerror = r; im.src = ALPS; setTimeout(r, 4000); });
 RM ? showEnd() : setTimeout(play, 250);
 })();
 </script>
