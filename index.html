@@ -15,7 +15,7 @@ html,body{height:100%;overflow:hidden;background:#fff;color:var(--ink);font-fami
 .hero{position:fixed;inset:0;height:100svh;overflow:hidden;background:#fff}
 .layer{position:absolute;inset:0;width:100%;height:100%}
 video.layer{object-fit:cover;opacity:0;transform-origin:50% 55%}
-#lobby{object-position:57% 50%;transition:opacity .4s linear}
+#film{object-position:54% 45%}
 #final{opacity:0;transform-origin:50% 55%}
 #flash{background:#fff;opacity:0;pointer-events:none}
 #word{display:block}
@@ -57,9 +57,7 @@ video.layer{object-fit:cover;opacity:0;transform-origin:50% 55%}
 <main class="hero" id="hero" aria-label="חנוכה על המדרון">
   <p class="sr">רצף קצר: המילה חנוכה ממולאת בנוף האלפים, נכנסים לתוך האות ח, גולשים במורד מדרון בין בקתות עץ, נכנסים ללובי מלון עם אח בוערת, ומגיעים לחלון שבחוץ יורד שלג ועל האדן חנוכייה דולקת.</p>
   <svg class="layer" id="word" aria-hidden="true"></svg>
-  <video class="layer" id="ski" muted playsinline preload="auto" aria-hidden="true"></video>
-  <video class="layer" id="door" muted playsinline preload="auto" aria-hidden="true"></video>
-  <video class="layer" id="lobby" muted playsinline preload="auto" aria-hidden="true"></video>
+  <video class="layer" id="film" muted playsinline preload="auto" aria-hidden="true"></video>
   <canvas class="layer" id="final" aria-hidden="true"></canvas>
   <div class="layer" id="flash"></div>
   <button class="sound" id="sound" aria-pressed="false">השתקה</button>
@@ -81,7 +79,7 @@ video.layer{object-fit:cover;opacity:0;transform-origin:50% 55%}
 (async () => {
 const $ = id => document.getElementById(id);
 const ctaWrap = $('ctaWrap');
-const svg = $('word'), ski = $('ski'), door = $('door'), lobby = $('lobby'), cv = $('final'), flash = $('flash'), end = $('end'), down = $('down'), sig = { classList: { add() {}, remove() {} } };
+const svg = $('word'), film = $('film'), lobby = film, cv = $('final'), flash = $('flash'), end = $('end'), down = $('down'), sig = { classList: { add() {}, remove() {} } };
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const G = await fetch('glyphs.json').then(r => r.json());
 const NS = 'http://www.w3.org/2000/svg';
@@ -161,16 +159,18 @@ function setWord(k, imgScale, pan = 0) {
 
 /* ---------- final still: window, flames, live snow ---------- */
 const SCN = {
-  land: { src: 'img/lobby.mp4', px: .54, py: .45, glass: [.2, 0, .99, .62], steam: [.752, .57], glow: [.47, .2],
+  land: { src: 'img/film.mp4', end: 'img/film-end.jpg', px: .54, py: .45, glass: [.2, 0, .99, .62], steam: [.752, .57], glow: [.47, .2],
     fl: [[.3142,.215],[.3507,.212],[.3912,.21],[.4306,.21],[.4693,.1],[.5122,.205],[.5492,.205],[.5885,.21],[.6285,.21]] },
-  port: { src: 'img/lobby-p.mp4', px: .5, py: .5, glass: [.12, .04, .94, .68], steam: [.69, .685], glow: [.434, .45],
+  port: { src: 'img/film-m.mp4', end: 'img/film-m-end.jpg', px: .5, py: .5, glass: [.12, .005, .94, .694], steam: [.69, .699], glow: [.434, .446],
     fl: [[.221,.495],[.274,.495],[.327,.495],[.38,.495],[.434,.447],[.487,.495],[.54,.495],[.593,.495],[.646,.495]] }
 };
 const scn = () => innerWidth < innerHeight * .9 ? SCN.port : SCN.land;
 let scene = scn();
 // phones get light portrait cuts of every clip (a fraction of the weight)
-ski.src = MOB ? 'img/ski-m.mp4' : 'img/ski.mp4'; door.src = MOB ? 'img/entrance-m.mp4' : 'img/entrance.mp4';
-lobby.src = scene.src; lobby.style.objectPosition = `${scene.px * 100}% ${scene.py * 100}%`;
+// one continuous film (run 0-8s, entrance 8-16s, lobby 16s-end): a single stream, so phones never stall between clips
+film.src = scene.src; film.poster = scene.end; film.style.objectPosition = `${scene.px * 100}% ${scene.py * 100}%`;
+const endStill = new Image(); endStill.src = scene.end;
+const SEG = { door: 8.04, inside: 12.1, lobby: 16.08 };
 const ctx = cv.getContext('2d');
 let dpr = 1, flakes = [];
 function sizeCanvas() {
@@ -202,7 +202,8 @@ function drawFinal(now) {
   const ox = vw / 2, oy = vh * .55; R.x = ox + (R.x - ox) * zoom; R.y = oy + (R.y - oy) * zoom; R.w *= zoom; R.h *= zoom;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, vw, vh);
-  if (lobby.readyState >= 2) ctx.drawImage(lobby, R.x, R.y, R.w, R.h);
+  if (film.readyState >= 2 && !filmFailed) ctx.drawImage(film, R.x, R.y, R.w, R.h);
+  else if (endStill.complete) ctx.drawImage(endStill, R.x, R.y, R.w, R.h);
   // glass region (outside): snow lives here
   const [a0, b0, a1, b1] = S.glass, gx0 = R.x + R.w * a0, gx1 = R.x + R.w * a1, gy0 = R.y + R.h * b0, gy1 = R.y + R.h * b1;
   ctx.save(); ctx.beginPath(); ctx.rect(gx0, gy0, gx1 - gx0, gy1 - gy0); ctx.clip();
@@ -247,23 +248,23 @@ function drawFinal(now) {
 const ease = { inOut: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, out: t => 1 - Math.pow(1 - t, 3), inExpo: t => t === 0 ? 0 : Math.pow(2, 10 * t - 10) };
 const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const seg = (t, a, b) => cl((t - a) / (b - a));
-const T = { reveal: [0, 1.4], pan: [2.1, 3.3], zoom: [2.8, 4.8], skiIn: [4.6, 5.1], skiRate: 1, doorRate: 1, lobbyRate: .95 };
-let doorAt = 0;
+const T = { reveal: [0, 1.4], pan: [2.1, 3.3], zoom: [2.8, 4.8], skiIn: [4.6, 5.1] };
+let filmFailed = false;
 let t0 = 0, raf = 0, phase = '', finalShown = false, lastNow = 0, held = 0;
 
 function reset() {
   cancelAnimationFrame(raf);
-  [ski, door, lobby].forEach(v => { v.pause(); v.currentTime = 0; v.style.opacity = 0; v.style.transform = ''; });
+  film.pause(); film.currentTime = 0; film.style.opacity = 0; film.style.transform = '';
   cv.style.transform = '';
   cv.style.opacity = 0; flash.style.opacity = 0; svg.style.opacity = 1;
   end.classList.remove('on'); down.classList.remove('on'); ctaWrap.classList.remove('on'); sig.classList.remove('dark');
-  phase = ''; finalShown = false; door._in = false;
+  phase = ''; finalShown = false; film._in = false; film._door = false; filmFailed = false; film.dataset.live = '';
   if (AC) { skiSound(0); music(0); }
 }
 function frame(now) {
   // if the run isn't buffered yet, hold the word just before the dive instead of diving into nothing
   const dtf = lastNow ? now - lastNow : 0; lastNow = now;
-  if (phase === '' && (now - t0) / 1000 > T.pan[0] - .2 && ski.readyState < 3 && held < 8000) { t0 += dtf; held += dtf; }
+  if (phase === '' && (now - t0) / 1000 > T.pan[0] - .2 && film.readyState < 3 && held < 8000) { t0 += dtf; held += dtf; }
   const t = (now - t0) / 1000;
   // word reveal: letters rise in, right to left
   letterEls.forEach((g, i) => {
@@ -276,26 +277,18 @@ function frame(now) {
   const k = (1 + .35 * pp) * Math.pow(140, ease.inExpo(zp) * .85 + zp * .15);
   setWord(k, 1.06 + .05 * seg(t, 0, T.zoom[0]) + .35 * zp, pp);
   full.setAttribute('opacity', ease.inOut(seg(zp, .62, .9)));
-  // ski
-  if (t >= T.skiIn[0] && phase === '') { phase = 'ski'; ski.currentTime = 0; ski.playbackRate = T.skiRate; ski.dataset.live = '1'; ski.play().catch(() => {}); skiSound(true); music(.16); }
+  // the film: sound cues follow the film's own clock, so if it pauses to buffer, the sound waits with it
+  if (t >= T.skiIn[0] && phase === '') {
+    phase = 'film'; film.currentTime = 0; film.dataset.live = '1'; skiSound(true); music(.16);
+    film.play().catch(() => { filmFailed = true; finalShown = true; finalT0 = now; music(.9); skiSound(0); });
+  }
   const si = seg(t, ...T.skiIn);
-  ski.style.opacity = si; ski.style.transform = `scale(${1.25 - .25 * ease.out(si)})`;
+  film.style.opacity = si; film.style.transform = `scale(${1.25 - .25 * ease.out(si)})`;
   if (si >= 1) svg.style.opacity = 0;
-  // the run ends on the entrance clip's first frame: cut straight on
-  if (phase === 'ski' && ski.duration && (ski.ended || ski.currentTime >= ski.duration - .08)) {
-    phase = 'door'; ski.style.opacity = 0; ski.pause(); skiSound(.35); music(.45);
-    door.currentTime = 0; door.playbackRate = T.doorRate; door.style.opacity = 1; door.dataset.live = '1'; door.play().catch(() => {});
-    sig.classList.add('dark');
-  }
-  // through the doors: the entrance clip ends on the lobby's first frame, so cut straight in
-  if (phase === 'door' && (door.ended || door.currentTime >= door.duration - .45)) {
-    phase = 'lobby'; lobby.currentTime = 0; lobby.playbackRate = T.lobbyRate; lobby.style.opacity = 1; lobby.dataset.live = '1'; lobby.play().catch(() => {});
-    music(.9); skiSound(0);
-  }
-  if (phase === 'door' && !door._in && door.currentTime > 4.1) { door._in = true; skiSound(0); music(.9); }
-  if (phase === 'lobby' && lobby.currentTime > .5) door.style.opacity = 0;
-  // final still
-  if (phase === 'lobby' && !finalShown && lobby.duration && lobby.currentTime >= lobby.duration - .2) { finalShown = true; finalT0 = now; }
+  const ft0 = film.currentTime;
+  if (phase === 'film' && !film._door && ft0 >= SEG.door) { film._door = true; skiSound(.35); music(.45); }
+  if (phase === 'film' && !film._in && ft0 >= SEG.inside) { film._in = true; skiSound(0); music(.9); }
+  if (phase === 'film' && !finalShown && film.duration && (film.ended || ft0 >= film.duration - .2)) { finalShown = true; finalT0 = now; }
   if (finalShown) {
     const ft = (now - finalT0) / 1000;
     cv.style.opacity = ease.inOut(seg(ft, 0, .35));
@@ -307,7 +300,7 @@ function frame(now) {
 function play() { reset(); lastNow = 0; held = 0; t0 = performance.now(); raf = requestAnimationFrame(frame); }
 function showEnd() { // reduced motion: straight to the window
   reset(); svg.style.opacity = 0; cv.style.opacity = 1; sig.classList.add('dark');
-  const toEnd = () => { lobby.currentTime = Math.max(0, lobby.duration - .05); }; lobby.readyState >= 1 ? toEnd() : lobby.addEventListener('loadedmetadata', toEnd, { once: true });
+  const toEnd = () => { film.currentTime = Math.max(0, film.duration - .05); }; film.readyState >= 1 ? toEnd() : film.addEventListener('loadedmetadata', toEnd, { once: true });
   music(.9);
   finalT0 = performance.now(); end.classList.add('on'); down.classList.add('on'); ctaWrap.classList.add('on');
   const loop = now => { drawFinal(now); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
@@ -412,6 +405,9 @@ function schedule() {
 initAudio();
 const unlock = () => { if (AC.state !== 'running') AC.resume(); };
 ['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, unlock, { passive: true }));
+// if the film stops to buffer, the sound holds its breath too
+film.addEventListener('waiting', () => { if (!finalShown) out.gain.setTargetAtTime(0, AC.currentTime, .12); });
+film.addEventListener('playing', () => { if (!muted) out.gain.setTargetAtTime(1, AC.currentTime, .2); });
 $('sound').addEventListener('click', e => {
   const btn = e.currentTarget;
   muted = !muted; unlock();
@@ -425,7 +421,7 @@ letterEls.forEach(g => g.style.opacity = 0);
 await document.fonts.ready;
 // start as soon as the word's photo is in; the clips keep loading during the intro
 // (phones ignore preload, so each clip is nudged once to start buffering)
-[ski, door, lobby].forEach(v => { v.load(); const p = v.play(); if (p) p.then(() => { if (v.dataset.live !== '1') { v.pause(); v.currentTime = 0; } }).catch(() => {}); });
+film.load(); { const p = film.play(); if (p) p.then(() => { if (film.dataset.live !== '1') { film.pause(); film.currentTime = 0; } }).catch(() => {}); }
 await new Promise(r => { const im = new Image(); im.onload = im.onerror = r; im.src = ALPS; setTimeout(r, 4000); });
 RM ? showEnd() : setTimeout(play, 250);
 })();
